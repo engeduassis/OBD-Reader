@@ -1,0 +1,6 @@
+{
+  "name": "OBD Reader",
+  "description": "Android application to connect to an OBD ELM327 device via Bluetooth to read battery voltage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
