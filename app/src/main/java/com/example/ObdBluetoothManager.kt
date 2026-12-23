@@ -219,7 +219,7 @@ class ObdBluetoothManager {
         } else {
             _coolantTemp.value = "Erro na leitura"
             val errorMessage = buildTemperatureErrorMessage(rawResponse)
-            Log.w(TAG, "Falha ao interpretar resposta da temperatura (id=$idSolicitacao): $errorMessage | raw='$rawResponse'")
+            Log.w(TAG, "Falha ao interpretar resposta da temperatura (id=$idSolicitacao): $errorMessage")
             BatteryTelemetryService.TemperatureResult(
                 idSolicitacao = idSolicitacao,
                 sucesso = false,
