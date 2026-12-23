@@ -28,6 +28,13 @@ class BatteryTelemetryService {
 
     data class PendingCommand(val idSolicitacao: Long, val comando: String)
 
+    data class TemperatureResult(
+        val idSolicitacao: Long,
+        val sucesso: Boolean,
+        val temperaturaCelsius: Double?,
+        val mensagem: String?
+    )
+
     suspend fun checkPendingCommand(): PendingCommand? {
         return withContext(Dispatchers.IO) {
             try {
@@ -37,36 +44,58 @@ class BatteryTelemetryService {
                     .addHeader("Accept", "application/json")
                     .build()
 
-                val response = client.newCall(request).execute()
-                val responseBody = response.body?.string() ?: ""
-                response.close()
+                client.newCall(request).execute().use { response ->
+                    val responseBody = response.body?.string() ?: ""
 
-                if (response.isSuccessful && responseBody.isNotBlank()) {
-                    val json = JSONObject(responseBody)
-                    if (json.has("idSolicitacao") && !json.isNull("idSolicitacao")) {
-                        val id = json.getLong("idSolicitacao")
-                        val cmd = json.optString("comando", "221139")
-                        return@withContext PendingCommand(id, cmd)
+                    if (!response.isSuccessful) {
+                        Log.w(
+                            TAG,
+                            "Erro HTTP ao consultar comando pendente: ${response.code} - ${responseBody.take(100)}"
+                        )
+                        return@withContext null
                     }
+
+                    if (responseBody.isBlank()) {
+                        return@withContext null
+                    }
+
+                    val json = JSONObject(responseBody)
+                    if (!json.has("idSolicitacao") || json.isNull("idSolicitacao")) {
+                        return@withContext null
+                    }
+                    if (!json.has("comando") || json.isNull("comando")) {
+                        Log.w(TAG, "Solicitação pendente sem campo 'comando' válido.")
+                        return@withContext null
+                    }
+
+                    val id = json.optLong("idSolicitacao", -1L)
+                    val cmd = json.optString("comando", "").trim()
+
+                    if (id <= 0L || cmd.isBlank()) {
+                        Log.w(TAG, "Solicitação pendente inválida: id=$id, comando='$cmd'")
+                        return@withContext null
+                    }
+
+                    return@withContext PendingCommand(id, cmd)
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Erro ao consultar comando pendente", e)
+                null
             }
-            null
         }
     }
 
-    suspend fun sendTemperatureResult(idSolicitacao: Long, sucesso: Boolean, temperaturaCelsius: Double?, mensagem: String?): Boolean {
+    suspend fun sendTemperatureResult(result: TemperatureResult): Boolean {
         return withContext(Dispatchers.IO) {
             try {
                 val jsonObject = JSONObject().apply {
-                    put("idSolicitacao", idSolicitacao)
-                    put("sucesso", sucesso)
-                    if (sucesso && temperaturaCelsius != null) {
-                        put("temperaturaCelsius", temperaturaCelsius)
+                    put("idSolicitacao", result.idSolicitacao)
+                    put("sucesso", result.sucesso)
+                    if (result.sucesso && result.temperaturaCelsius != null) {
+                        put("temperaturaCelsius", result.temperaturaCelsius)
                     }
-                    if (!sucesso && mensagem != null) {
-                        put("mensagem", mensagem)
+                    if (!result.sucesso && !result.mensagem.isNullOrBlank()) {
+                        put("mensagem", result.mensagem)
                     }
                 }
 
@@ -81,10 +110,22 @@ class BatteryTelemetryService {
                     .build()
 
                 Log.d(TAG, "Enviando resultado de temperatura: $jsonObject")
-                val response = client.newCall(request).execute()
-                val isSuccessful = response.isSuccessful
-                response.close()
-                isSuccessful
+                client.newCall(request).execute().use { response ->
+                    val responseBody = response.body?.string() ?: ""
+                    if (response.isSuccessful) {
+                        Log.d(
+                            TAG,
+                            "Resultado de temperatura enviado com sucesso: id=${result.idSolicitacao} (${response.code})"
+                        )
+                        true
+                    } else {
+                        Log.w(
+                            TAG,
+                            "Erro HTTP ao enviar resultado de temperatura: ${response.code} - ${responseBody.take(100)}"
+                        )
+                        false
+                    }
+                }
             } catch (e: Exception) {
                 Log.e(TAG, "Erro ao enviar resultado de temperatura", e)
                 false
