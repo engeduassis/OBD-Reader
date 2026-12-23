@@ -155,9 +155,12 @@ fun ObdApp(viewModel: MainViewModel = viewModel()) {
                     }
                 }
                 is ObdBluetoothManager.ConnectionState.Connected -> {
+                    val coolantTemp by viewModel.coolantTemp.collectAsState()
                     ConnectedScreen(
                         deviceName = state.deviceName,
                         voltage = batteryVoltage,
+                        coolantTemp = coolantTemp,
+                        onSendCoolantCommand = { viewModel.requestCoolantTemperature() },
                         syncStatus = syncStatus,
                         lastSentTime = lastSentTime
                     )
@@ -241,6 +244,8 @@ fun PairedDevicesList(
 fun ConnectedScreen(
     deviceName: String,
     voltage: String,
+    coolantTemp: String,
+    onSendCoolantCommand: () -> Unit,
     syncStatus: BatteryTelemetryService.SyncStatus,
     lastSentTime: String?
 ) {
@@ -285,10 +290,11 @@ fun ConnectedScreen(
             }
         }
 
+        // Battery Voltage Card
         Card(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(180.dp),
+                .height(150.dp),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.primaryContainer
             )
@@ -303,19 +309,71 @@ fun ConnectedScreen(
                         style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = voltage,
-                        style = MaterialTheme.typography.displayLarge,
+                        style = MaterialTheme.typography.displayMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = "Leitura contínua em tempo real (ATRV)",
+                        text = "Leitura contínua (ATRV)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
                     )
+                }
+            }
+        }
+
+        // Coolant Temperature Card (Command 221139)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "Temperatura do Arrefecimento",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Comando OBD: 221139 | Fórmula: A - 40",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Text(
+                    text = coolantTemp,
+                    style = MaterialTheme.typography.displayMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Button(
+                    onClick = onSendCoolantCommand,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.tertiary,
+                        contentColor = MaterialTheme.colorScheme.onTertiary
+                    ),
+                    modifier = Modifier.testTag("send_coolant_command_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Sync,
+                        contentDescription = "Enviar Comando",
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Enviar 221139 (Consultar)")
                 }
             }
         }

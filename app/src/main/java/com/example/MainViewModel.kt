@@ -24,6 +24,12 @@ class MainViewModel : ViewModel() {
         "-- V"
     )
 
+    val coolantTemp = obdManager.coolantTemp.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        "-- °C"
+    )
+
     val syncStatus = obdManager.telemetryService.syncStatus.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
@@ -39,6 +45,14 @@ class MainViewModel : ViewModel() {
     fun connect(device: BluetoothDevice) {
         viewModelScope.launch {
             obdManager.connectToDevice(device)
+        }
+    }
+
+    fun requestCoolantTemperature() {
+        viewModelScope.launch {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                obdManager.sendCommand("221139")
+            }
         }
     }
 

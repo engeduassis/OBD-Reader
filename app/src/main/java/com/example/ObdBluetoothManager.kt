@@ -26,6 +26,9 @@ class ObdBluetoothManager {
     private val _batteryVoltage = MutableStateFlow("-- V")
     val batteryVoltage: StateFlow<String> = _batteryVoltage.asStateFlow()
 
+    private val _coolantTemp = MutableStateFlow("-- °C")
+    val coolantTemp: StateFlow<String> = _coolantTemp.asStateFlow()
+
     val telemetryService = BatteryTelemetryService()
 
     private var socket: BluetoothSocket? = null
@@ -77,11 +80,13 @@ class ObdBluetoothManager {
         outputStream = null
         _connectionState.value = ConnectionState.Disconnected
         _batteryVoltage.value = "-- V"
+        _coolantTemp.value = "-- °C"
     }
 
     private suspend fun initializeObdAndStartReading() {
         try {
             _batteryVoltage.value = "Initializing..."
+            _coolantTemp.value = "Initializing..."
             // Reset
             sendCommand("ATZ")
             delay(1000) // ATZ takes a bit longer
@@ -97,6 +102,7 @@ class ObdBluetoothManager {
 
             // Start reading loop
             while (_connectionState.value is ConnectionState.Connected) {
+                // Read Battery Voltage (ATRV)
                 sendCommand("ATRV")
                 val response = readUntilPrompt()
                 val parsed = parseVoltage(response)
@@ -104,7 +110,19 @@ class ObdBluetoothManager {
                     val currentDevName = (_connectionState.value as? ConnectionState.Connected)?.deviceName ?: "OBD Device"
                     telemetryService.sendBatteryVoltage(parsed, currentDevName)
                 }
-                delay(2000) // Delay between reads
+                delay(1500)
+
+                if (_connectionState.value !is ConnectionState.Connected) break
+
+                // Read Coolant Temperature (Command 221139)
+                sendCommand("221139")
+                val tempResponse = readUntilPrompt()
+                val tempVal = parseCoolantTemp(tempResponse)
+                if (tempVal != null) {
+                    _coolantTemp.value = "${tempVal.toInt()} °C"
+                }
+
+                delay(2000) // Delay between cycles
             }
         } catch (e: Exception) {
             Log.e("ObdBluetoothManager", "OBD loop error", e)
@@ -113,7 +131,7 @@ class ObdBluetoothManager {
         }
     }
 
-    private fun sendCommand(cmd: String) {
+    fun sendCommand(cmd: String) {
         outputStream?.write("$cmd\r".toByteArray())
         outputStream?.flush()
     }
@@ -146,6 +164,46 @@ class ObdBluetoothManager {
             _batteryVoltage.value = trimmed
             return trimmed
         }
+        return null
+    }
+
+    private fun parseCoolantTemp(rawResponse: String): Double? {
+        val clean = rawResponse.replace("\r", " ").replace("\n", " ")
+        val tokens = clean.split("\\s+".toRegex()).filter { it.isNotBlank() }
+        
+        // Look for "62", "11", "39" sequence
+        for (i in 0 until tokens.size - 3) {
+            if (tokens[i].equals("62", true) && tokens[i+1].equals("11", true) && tokens[i+2].equals("39", true)) {
+                val hexVal = tokens[i+3]
+                val decimalVal = hexVal.toIntOrNull(16)
+                if (decimalVal != null) {
+                    // Formula: A - 40
+                    return (decimalVal - 40).toDouble()
+                }
+            }
+        }
+
+        // Fallback: search joined string for "621139"
+        val joined = tokens.joinToString("")
+        val idx = joined.indexOf("621139", ignoreCase = true)
+        if (idx != -1 && joined.length >= idx + 8) {
+            val hexVal = joined.substring(idx + 6, idx + 8)
+            val decimalVal = hexVal.toIntOrNull(16)
+            if (decimalVal != null) {
+                return (decimalVal - 40).toDouble()
+            }
+        }
+
+        // Fallback if response is just a single hex byte or direct value simulation/parsing
+        for (token in tokens) {
+            if (token.length == 2 && token.all { it in "0123456789ABCDEFabcdef" }) {
+                val dec = token.toIntOrNull(16)
+                if (dec != null && dec >= 40 && dec <= 255) {
+                    return (dec - 40).toDouble()
+                }
+            }
+        }
+
         return null
     }
 

@@ -26,6 +26,8 @@ class GreetingScreenshotTest {
         ConnectedScreen(
           deviceName = "OBDII-ELM327",
           voltage = "12.6V",
+          coolantTemp = "88 °C",
+          onSendCoolantCommand = {},
           syncStatus = BatteryTelemetryService.SyncStatus.Idle,
           lastSentTime = null
         )
