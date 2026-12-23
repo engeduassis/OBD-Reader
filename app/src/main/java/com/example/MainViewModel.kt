@@ -48,14 +48,6 @@ class MainViewModel : ViewModel() {
         }
     }
 
-    fun requestCoolantTemperature() {
-        viewModelScope.launch {
-            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                obdManager.sendCommand("221139")
-            }
-        }
-    }
-
     fun disconnect() {
         obdManager.disconnect()
     }

@@ -19,7 +19,6 @@ import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.CloudUpload
-import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -108,6 +107,7 @@ fun PermissionsScreen(permissionState: MultiplePermissionsState) {
 fun ObdApp(viewModel: MainViewModel = viewModel()) {
     val connectionState by viewModel.connectionState.collectAsState()
     val batteryVoltage by viewModel.batteryVoltage.collectAsState()
+    val coolantTemp by viewModel.coolantTemp.collectAsState()
     val syncStatus by viewModel.syncStatus.collectAsState()
     val lastSentTime by viewModel.lastSentTime.collectAsState()
 
@@ -155,12 +155,10 @@ fun ObdApp(viewModel: MainViewModel = viewModel()) {
                     }
                 }
                 is ObdBluetoothManager.ConnectionState.Connected -> {
-                    val coolantTemp by viewModel.coolantTemp.collectAsState()
                     ConnectedScreen(
                         deviceName = state.deviceName,
                         voltage = batteryVoltage,
                         coolantTemp = coolantTemp,
-                        onSendCoolantCommand = { viewModel.requestCoolantTemperature() },
                         syncStatus = syncStatus,
                         lastSentTime = lastSentTime
                     )
@@ -245,7 +243,6 @@ fun ConnectedScreen(
     deviceName: String,
     voltage: String,
     coolantTemp: String,
-    onSendCoolantCommand: () -> Unit,
     syncStatus: BatteryTelemetryService.SyncStatus,
     lastSentTime: String?
 ) {
@@ -326,7 +323,7 @@ fun ConnectedScreen(
             }
         }
 
-        // Coolant Temperature Card (Command 221139)
+        // Engine Temperature Card
         Card(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(
@@ -340,41 +337,24 @@ fun ConnectedScreen(
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "Temperatura do Arrefecimento",
+                    text = "Temperatura do Motor",
                     style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onTertiaryContainer,
                     fontWeight = FontWeight.SemiBold
                 )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Comando OBD: 221139 | Fórmula: A - 40",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
-                )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Text(
                     text = coolantTemp,
                     style = MaterialTheme.typography.displayMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onTertiaryContainer
                 )
-                Spacer(modifier = Modifier.height(12.dp))
-                Button(
-                    onClick = onSendCoolantCommand,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.tertiary,
-                        contentColor = MaterialTheme.colorScheme.onTertiary
-                    ),
-                    modifier = Modifier.testTag("send_coolant_command_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Sync,
-                        contentDescription = "Enviar Comando",
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Enviar 221139 (Consultar)")
-                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Leitura sob solicitação do dashboard",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f)
+                )
             }
         }
 
