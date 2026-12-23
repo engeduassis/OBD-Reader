@@ -19,8 +19,77 @@ import java.util.concurrent.TimeUnit
 class BatteryTelemetryService {
 
     companion object {
-        const val ENDPOINT_URL = "https://site--monitoramento-veicular-api--5w6bdqql7crx.code.run/api/veiculos/bateria"
+        const val BASE_URL = "https://site--monitoramento-veicular-api--5w6bdqql7crx.code.run/api/veiculos"
+        const val ENDPOINT_URL = "$BASE_URL/bateria"
+        const val ENDPOINT_PENDING_COMMAND = "$BASE_URL/comandos/temperatura/pendente"
+        const val ENDPOINT_RESULT = "$BASE_URL/temperatura/resultado"
         private const val TAG = "BatteryTelemetry"
+    }
+
+    data class PendingCommand(val idSolicitacao: Long, val comando: String)
+
+    suspend fun checkPendingCommand(): PendingCommand? {
+        return withContext(Dispatchers.IO) {
+            try {
+                val request = Request.Builder()
+                    .url(ENDPOINT_PENDING_COMMAND)
+                    .get()
+                    .addHeader("Accept", "application/json")
+                    .build()
+
+                val response = client.newCall(request).execute()
+                val responseBody = response.body?.string() ?: ""
+                response.close()
+
+                if (response.isSuccessful && responseBody.isNotBlank()) {
+                    val json = JSONObject(responseBody)
+                    if (json.has("idSolicitacao") && !json.isNull("idSolicitacao")) {
+                        val id = json.getLong("idSolicitacao")
+                        val cmd = json.optString("comando", "221139")
+                        return@withContext PendingCommand(id, cmd)
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Erro ao consultar comando pendente", e)
+            }
+            null
+        }
+    }
+
+    suspend fun sendTemperatureResult(idSolicitacao: Long, sucesso: Boolean, temperaturaCelsius: Double?, mensagem: String?): Boolean {
+        return withContext(Dispatchers.IO) {
+            try {
+                val jsonObject = JSONObject().apply {
+                    put("idSolicitacao", idSolicitacao)
+                    put("sucesso", sucesso)
+                    if (sucesso && temperaturaCelsius != null) {
+                        put("temperaturaCelsius", temperaturaCelsius)
+                    }
+                    if (!sucesso && mensagem != null) {
+                        put("mensagem", mensagem)
+                    }
+                }
+
+                val mediaType = "application/json; charset=utf-8".toMediaType()
+                val body = jsonObject.toString().toRequestBody(mediaType)
+
+                val request = Request.Builder()
+                    .url(ENDPOINT_RESULT)
+                    .post(body)
+                    .addHeader("Content-Type", "application/json")
+                    .addHeader("Accept", "application/json")
+                    .build()
+
+                Log.d(TAG, "Enviando resultado de temperatura: $jsonObject")
+                val response = client.newCall(request).execute()
+                val isSuccessful = response.isSuccessful
+                response.close()
+                isSuccessful
+            } catch (e: Exception) {
+                Log.e(TAG, "Erro ao enviar resultado de temperatura", e)
+                false
+            }
+        }
     }
 
     private val client = OkHttpClient.Builder()

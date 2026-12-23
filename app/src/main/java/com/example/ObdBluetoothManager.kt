@@ -15,6 +15,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import java.util.Locale
 
 class ObdBluetoothManager {
 
@@ -83,10 +84,11 @@ class ObdBluetoothManager {
         _coolantTemp.value = "-- °C"
     }
 
+    private var lastExecutedIdSolicitacao: Long = -1L
+
     private suspend fun initializeObdAndStartReading() {
         try {
             _batteryVoltage.value = "Initializing..."
-            _coolantTemp.value = "Initializing..."
             // Reset
             sendCommand("ATZ")
             delay(1000) // ATZ takes a bit longer
@@ -102,7 +104,7 @@ class ObdBluetoothManager {
 
             // Start reading loop
             while (_connectionState.value is ConnectionState.Connected) {
-                // Read Battery Voltage (ATRV)
+                // 1. Read Battery Voltage (ATRV) continuously
                 sendCommand("ATRV")
                 val response = readUntilPrompt()
                 val parsed = parseVoltage(response)
@@ -110,19 +112,43 @@ class ObdBluetoothManager {
                     val currentDevName = (_connectionState.value as? ConnectionState.Connected)?.deviceName ?: "OBD Device"
                     telemetryService.sendBatteryVoltage(parsed, currentDevName)
                 }
-                delay(1500)
 
-                if (_connectionState.value !is ConnectionState.Connected) break
+                // 2. Check pending temperature command from API (~every cycle)
+                val pendingCommand = telemetryService.checkPendingCommand()
+                if (pendingCommand != null && pendingCommand.idSolicitacao != lastExecutedIdSolicitacao) {
+                    lastExecutedIdSolicitacao = pendingCommand.idSolicitacao
+                    Log.d("ObdBluetoothManager", "Solicitação de temperatura pendente encontrada: id=${pendingCommand.idSolicitacao}, comando=${pendingCommand.comando}")
 
-                // Read Coolant Temperature (Command 221139)
-                sendCommand("221139")
-                val tempResponse = readUntilPrompt()
-                val tempVal = parseCoolantTemp(tempResponse)
-                if (tempVal != null) {
-                    _coolantTemp.value = "${tempVal.toInt()} °C"
+                    if (_connectionState.value is ConnectionState.Connected) {
+                        // Execute command sequentially on the same Bluetooth stream
+                        sendCommand(pendingCommand.comando)
+                        val tempResponse = readUntilPrompt()
+                        val celsius = parseCoolantTemp(tempResponse)
+
+                        if (celsius != null) {
+                            val formattedTemp = String.format(Locale.US, "%.1f °C", celsius)
+                            _coolantTemp.value = formattedTemp
+                            telemetryService.sendTemperatureResult(
+                                idSolicitacao = pendingCommand.idSolicitacao,
+                                sucesso = true,
+                                temperaturaCelsius = celsius,
+                                mensagem = null
+                            )
+                            Log.d("ObdBluetoothManager", "Temperatura calculada e enviada com sucesso: $formattedTemp")
+                        } else {
+                            _coolantTemp.value = "Erro na leitura"
+                            telemetryService.sendTemperatureResult(
+                                idSolicitacao = pendingCommand.idSolicitacao,
+                                sucesso = false,
+                                temperaturaCelsius = null,
+                                mensagem = "Não foi possível obter a temperatura do motor. Resposta ECU inválida: $tempResponse"
+                            )
+                            Log.w("ObdBluetoothManager", "Falha na leitura da temperatura. Resposta ECU: $tempResponse")
+                        }
+                    }
                 }
 
-                delay(2000) // Delay between cycles
+                delay(2000) // Delay between cycles (~2s)
             }
         } catch (e: Exception) {
             Log.e("ObdBluetoothManager", "OBD loop error", e)
@@ -168,39 +194,33 @@ class ObdBluetoothManager {
     }
 
     private fun parseCoolantTemp(rawResponse: String): Double? {
-        val clean = rawResponse.replace("\r", " ").replace("\n", " ")
+        val upper = rawResponse.uppercase(Locale.US)
+        if (upper.contains("NO DATA") || upper.contains("?") || upper.contains("7F")) {
+            return null
+        }
+        val clean = upper.replace("\r", " ").replace("\n", " ")
         val tokens = clean.split("\\s+".toRegex()).filter { it.isNotBlank() }
-        
-        // Look for "62", "11", "39" sequence
+
+        // Must strictly validate sequence "62", "11", "39"
         for (i in 0 until tokens.size - 3) {
-            if (tokens[i].equals("62", true) && tokens[i+1].equals("11", true) && tokens[i+2].equals("39", true)) {
+            if (tokens[i] == "62" && tokens[i+1] == "11" && tokens[i+2] == "39") {
                 val hexVal = tokens[i+3]
-                val decimalVal = hexVal.toIntOrNull(16)
-                if (decimalVal != null) {
-                    // Formula: A - 40
-                    return (decimalVal - 40).toDouble()
+                val a = hexVal.toIntOrNull(16)
+                if (a != null) {
+                    // Formula: ((A * 2) - 32) / 1.8
+                    return ((a * 2.0) - 32.0) / 1.8
                 }
             }
         }
 
-        // Fallback: search joined string for "621139"
+        // Fallback: joined search for "621139"
         val joined = tokens.joinToString("")
-        val idx = joined.indexOf("621139", ignoreCase = true)
+        val idx = joined.indexOf("621139")
         if (idx != -1 && joined.length >= idx + 8) {
             val hexVal = joined.substring(idx + 6, idx + 8)
-            val decimalVal = hexVal.toIntOrNull(16)
-            if (decimalVal != null) {
-                return (decimalVal - 40).toDouble()
-            }
-        }
-
-        // Fallback if response is just a single hex byte or direct value simulation/parsing
-        for (token in tokens) {
-            if (token.length == 2 && token.all { it in "0123456789ABCDEFabcdef" }) {
-                val dec = token.toIntOrNull(16)
-                if (dec != null && dec >= 40 && dec <= 255) {
-                    return (dec - 40).toDouble()
-                }
+            val a = hexVal.toIntOrNull(16)
+            if (a != null) {
+                return ((a * 2.0) - 32.0) / 1.8
             }
         }
 
